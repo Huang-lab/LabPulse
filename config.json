@@ -22,6 +22,14 @@
     "gldong": ["gldong"],
     "AshirBorah": ["Ashir", "Ashir Borah"]
   },
+  "repo_author_aliases": {
+    "Huang-lab/Cancer-risk-MSM": {
+      "RitataLU": ["claude", "Claude"]
+    },
+    "Huang-lab/germline-plp-carrier-nf": {
+      "RitataLU": ["claude", "Claude"]
+    }
+  },
   "lab_members": [],
   "max_lines_per_commit": 10000,
   "max_commit_details_per_run": 4000

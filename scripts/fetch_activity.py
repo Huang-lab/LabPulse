@@ -364,6 +364,24 @@ def build_alias_lookup(cfg):
     return lookup
 
 
+def repo_alias_lookup(cfg, full_name, global_lookup):
+    """Return global aliases plus aliases scoped to one repository.
+
+    Repository-scoped aliases are useful for agent-authored commits: a generic
+    identity such as ``claude`` may represent different people in different
+    repositories, so mapping it globally would misattribute their work.
+    """
+    lookup = dict(global_lookup)
+    scoped = cfg.get("repo_author_aliases") or {}
+    aliases = next(
+        (value for repo, value in scoped.items()
+         if repo.strip().lower() == full_name.strip().lower()),
+        {},
+    )
+    lookup.update(build_alias_lookup({"author_aliases": aliases}))
+    return lookup
+
+
 def author_key(rec, alias_lookup):
     """Stable identity for a commit author, preferring the GitHub login."""
     login = rec.get("login")
@@ -380,20 +398,56 @@ def author_key(rec, alias_lookup):
     return (name or "unknown").strip()
 
 
-def is_excluded_author(rec, excluded):
+def is_excluded_author(rec, excluded, alias_lookup=None):
+    """Return whether an author is excluded, with explicit aliases winning.
+
+    This lets a repository deliberately map an otherwise excluded automation
+    identity to the human responsible for the work.
+    """
+    alias_lookup = alias_lookup or {}
     login = (rec.get("login") or "").lower()
     name = (rec.get("name") or "").lower()
     for ex in excluded:
         exl = ex.lower()
-        if exl in (login, name):
+        for identity in (login, name):
+            if identity != exl:
+                continue
+            canonical = alias_lookup.get(identity)
+            if canonical and canonical.strip().lower() != identity:
+                continue
             return True
     return False
 
 
+def author_meta(rec, key, alias_lookup):
+    """Build metadata without displaying an aliased account as the human."""
+    candidates = [
+        c for c in (rec.get("login"), rec.get("email"), rec.get("name")) if c
+    ]
+    has_canonical_identity = any(
+        c.strip().lower() == key.strip().lower() for c in candidates
+    )
+    mapped_from_other_identity = any(
+        alias_lookup.get(c.strip().lower(), "").strip().lower()
+        == key.strip().lower()
+        and c.strip().lower() != key.strip().lower()
+        for c in candidates
+    )
+    aliased_only = mapped_from_other_identity and not has_canonical_identity
+    return {
+        "key": key,
+        "login": None if aliased_only else rec.get("login"),
+        "name": None if aliased_only else rec.get("name"),
+        "avatar": None if aliased_only else rec.get("avatar"),
+        "url": None if aliased_only else rec.get("url"),
+    }
+
+
 def aggregate(all_caches, repos, cfg):
     """Build the daily-aggregated dataset from per-repo commit caches."""
-    alias_lookup = build_alias_lookup(cfg)
+    global_alias_lookup = build_alias_lookup(cfg)
     excluded = cfg.get("exclude_authors") or []
+    excluded_keys = {value.strip().lower() for value in excluded}
     cap = cfg.get("max_lines_per_commit")   # applied here too, so the cap takes
                                             # effect retroactively over the cache
 
@@ -409,36 +463,33 @@ def aggregate(all_caches, repos, cfg):
         ridx = repo_index.get(full)
         if ridx is None:
             continue
+        alias_lookup = repo_alias_lookup(cfg, full, global_alias_lookup)
         for sha, rec in cache["commits"].items():
             if not rec or rec.get("skip"):
                 continue
             day = rec.get("date")
             if not day:
                 continue
-            if is_excluded_author(rec, excluded):
+            key = author_key(rec, alias_lookup)
+            if (is_excluded_author(rec, excluded, alias_lookup)
+                    or key.strip().lower() in excluded_keys):
                 continue
             if cap and (rec.get("add", 0) + rec.get("del", 0)) > cap:
                 continue  # skip bulk/vendored/generated commits
-            key = author_key(rec, alias_lookup)
 
             if key not in author_index:
                 author_index[key] = len(authors)
-                authors[key] = {
-                    "key": key,
-                    "login": rec.get("login"),
-                    "name": rec.get("name"),
-                    "avatar": rec.get("avatar"),
-                    "url": rec.get("url"),
-                }
+                authors[key] = author_meta(rec, key, alias_lookup)
             else:
                 # Backfill nicer metadata if a later commit has a login/avatar.
                 meta = authors[key]
-                if not meta.get("login") and rec.get("login"):
-                    meta["login"] = rec.get("login")
-                    meta["avatar"] = rec.get("avatar")
-                    meta["url"] = rec.get("url")
-                if not meta.get("name") and rec.get("name"):
-                    meta["name"] = rec.get("name")
+                candidate = author_meta(rec, key, alias_lookup)
+                if not meta.get("login") and candidate.get("login"):
+                    meta["login"] = candidate.get("login")
+                    meta["avatar"] = candidate.get("avatar")
+                    meta["url"] = candidate.get("url")
+                if not meta.get("name") and candidate.get("name"):
+                    meta["name"] = candidate.get("name")
 
             aidx = author_index[key]
             bkey = (ridx, aidx, day)
@@ -510,6 +561,7 @@ def load_config(path):
     cfg.setdefault("exclude_repos", [])
     cfg.setdefault("exclude_authors", [])
     cfg.setdefault("author_aliases", {})
+    cfg.setdefault("repo_author_aliases", {})
     cfg.setdefault("lab_members", [])
     cfg.setdefault("max_lines_per_commit", None)
     cfg.setdefault("max_commit_details_per_run", 4000)

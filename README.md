@@ -135,6 +135,7 @@ cd public && python3 -m http.server 8099
 | `exclude_repos` | `[]` | Repo names or `owner/name` to skip. |
 | `exclude_authors` | bots | Logins/names to drop (bots by default). |
 | `author_aliases` | `{}` | Merge identities: `{ "alice": ["alice@old.edu", "alice-phd"] }` folds all listed logins/emails/names into `alice`. |
+| `repo_author_aliases` | `{}` | Merge identities only within one repo. Useful when an AI/automation author represents a known human there: `{ "org/repo": { "alice": ["claude"] } }`. Scoped aliases override `exclude_authors`. |
 | `max_lines_per_commit` | `null` | Ignore commits changing more than N lines (drops vendored/generated blobs). |
 | `max_commit_details_per_run` | `4000` | API budget per run. A large first-time backfill finishes over several scheduled runs; the cache preserves progress. |
 
@@ -149,6 +150,10 @@ cd public && python3 -m http.server 8099
 - **Merge commits are excluded** by default (they double-count merged work).
 - Commits from authors with **no linked GitHub account** are grouped by their
   git name/email; use `author_aliases` to merge someone's multiple identities.
+- Commits created under a shared agent identity need an explicit
+  `repo_author_aliases` entry to credit the responsible person. Keep these
+  aliases repository-scoped unless the agent identity belongs to the same
+  person everywhere.
 - Line counts reflect *volume of change*, which is a rough proxy for effort — a
   refactor that deletes 2,000 lines is real work; a committed data file is not.
   Read the leaderboard alongside commits and active days, not on its own.
