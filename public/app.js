@@ -56,6 +56,7 @@
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const parseDay = (s) => new Date(s + "T00:00:00Z");
   const isoDay = (d) => d.toISOString().slice(0, 10);
+  const today = () => parseDay(new Date().toISOString().slice(0, 10));
   function addDays(d, n) { const x = new Date(d); x.setUTCDate(x.getUTCDate() + n); return x; }
   function mondayOf(d) { const day = d.getUTCDay(); const diff = day === 0 ? 6 : day - 1; return addDays(d, -diff); }
   function firstOfMonth(d) { return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)); }
@@ -136,7 +137,8 @@
       return [from, to];
     }
     const n = parseInt(state.range, 10);
-    return [addDays(dataEnd, -(n - 1)), dataEnd];
+    const end = today();
+    return [addDays(end, -(n - 1)), end];
   }
 
   function rowsIn(start, end) {
